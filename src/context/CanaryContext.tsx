@@ -21,8 +21,13 @@ import {
   forceDbRefresh,
 } from '../services/monitorOrchestrator';
 import { getTodayDetectionCount } from '../services/detectionHistory';
-import { isDefenderEnabled, setDefenderEnabled } from '../services/defenderMode';
+import {
+  initializeDefenderMode,
+  isDefenderEnabled,
+  setDefenderEnabled,
+} from '../services/defenderMode';
 import { CALL_STATE_IDLE } from 'cell-monitor';
+import * as Notifications from 'expo-notifications';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -65,7 +70,7 @@ export const CanaryProvider: React.FC<{ children: React.ReactNode }> = ({
   const [todayCount,       setTodayCount]        = useState(0);
   const [tier2Active,      setTier2Active]       = useState(false);
   const [overlayAvailable, setOverlayAvailable]  = useState(false);
-  const [defenderEnabled,  setDefenderState]     = useState(true);
+  const [defenderEnabled,  setDefenderState]     = useState(false);
   const [callState,        setCallState]         = useState(CALL_STATE_IDLE);
   const [callStateLabel,   setCallStateLabel]    = useState('IDLE');
   const [initialised,      setInitialised]       = useState(false);
@@ -93,6 +98,17 @@ export const CanaryProvider: React.FC<{ children: React.ReactNode }> = ({
       try {
         const count = await getTodayDetectionCount();
         if (mounted) { countRef.current = count; setTodayCount(count); }
+        await initializeDefenderMode();
+        if (mounted) setDefenderState(isDefenderEnabled());
+        try {
+          await Notifications.requestPermissionsAsync();
+          await Notifications.setNotificationChannelAsync('canary-threats', {
+            name: 'Canary threat alerts',
+            importance: Notifications.AndroidImportance.HIGH,
+          });
+        } catch {
+          // Notification permission is optional; detection and local state remain active.
+        }
 
         const { tier2Active: t2, overlayAvailable: oa } =
           await startOrchestrator(onDetection, onCallState);
@@ -105,7 +121,10 @@ export const CanaryProvider: React.FC<{ children: React.ReactNode }> = ({
           setInitialised(true);
         }
       } catch {
-        if (mounted) setInitialised(true);
+        if (mounted) {
+          setThreatLevel('SUSPICIOUS');
+          setInitialised(true);
+        }
       }
     };
 

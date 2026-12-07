@@ -26,6 +26,7 @@ export interface CellInfoUpdateEvent {
 export interface NativeShannonEvent {
   raw_line: string;
   cid?: number;
+  enb_id?: number;
   event_type?: string;
   threat: boolean;
   timestamp: number;
@@ -49,6 +50,7 @@ export type CellMonitorEventMap = {
 };
 /** Event payload for onCallStateChange */
 export interface CallStateEvent {
+  call_state: number;
   state: number;       // 0 = idle, 1 = ringing, 2 = offhook
   timestamp: number;
 }

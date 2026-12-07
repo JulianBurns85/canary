@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
+import android.content.Intent
+import android.os.Build
 import androidx.core.content.ContextCompat
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -32,6 +34,12 @@ class CellMonitorLegacyModule(reactContext: ReactApplicationContext) :
     @ReactMethod
     fun startMonitoring(promise: Promise) {
         try {
+            val serviceIntent = Intent(reactApplicationContext, CellMonitorForegroundService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                reactApplicationContext.startForegroundService(serviceIntent)
+            } else {
+                reactApplicationContext.startService(serviceIntent)
+            }
             cellInfoService?.stop()
             cellInfoService = CellInfoService(reactApplicationContext) { name, data -> sendEvent(name, data) }
             cellInfoService?.start()
@@ -42,6 +50,9 @@ class CellMonitorLegacyModule(reactContext: ReactApplicationContext) :
     @ReactMethod
     fun stopMonitoring(promise: Promise) {
         cellInfoService?.stop(); cellInfoService = null; promise.resolve(null)
+        reactApplicationContext.stopService(
+            Intent(reactApplicationContext, CellMonitorForegroundService::class.java)
+        )
     }
 
     @ReactMethod
@@ -117,10 +128,11 @@ class CellMonitorLegacyModule(reactContext: ReactApplicationContext) :
     @ReactMethod
     fun isReadLogsGranted(promise: Promise) {
         try {
-            val process = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "1", "-v", "brief"))
-            val exitCode = process.waitFor()
-            process.destroy()
-            promise.resolve(exitCode == 0)
+            val granted = ContextCompat.checkSelfPermission(
+                reactApplicationContext,
+                Manifest.permission.READ_LOGS
+            ) == PackageManager.PERMISSION_GRANTED
+            promise.resolve(granted)
         } catch (e: Exception) { promise.resolve(false) }
     }
 
@@ -129,7 +141,23 @@ class CellMonitorLegacyModule(reactContext: ReactApplicationContext) :
         val ctx = reactApplicationContext
         val loc = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val ph  = ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
-        promise.resolve(loc && ph)
+        if (loc && ph) {
+            promise.resolve(true)
+            return
+        }
+
+        val activity = reactApplicationContext.currentActivity
+        if (activity != null) {
+            activity.requestPermissions(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.READ_PHONE_STATE
+                ),
+                7311
+            )
+        }
+        promise.resolve(false)
     }
 
     private fun getOrCreateOverlay(): OverlayService {

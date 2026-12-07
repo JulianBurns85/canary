@@ -23,12 +23,13 @@ class CellInfoService(
     private val onEvent: (String, Bundle) -> Unit
 ) {
     private var timer: Timer? = null
-    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private var scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     // ── Polling mode ──────────────────────────────────────────────────────────
 
     fun start() {
         stop()
+        scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
         timer = Timer("CellInfoPoller", true)
         timer?.schedule(object : TimerTask() {
             override fun run() {

@@ -132,7 +132,7 @@ export default function OnboardingModal({ visible, onDone }: Props) {
                   style={styles.input}
                   value={piUrl}
                   onChangeText={setPiUrl}
-                  placeholder="http://192.168.x.x:5000"
+                  placeholder="https://192.168.x.x:5000"
                   placeholderTextColor="#444"
                   autoCapitalize="none"
                   autoCorrect={false}

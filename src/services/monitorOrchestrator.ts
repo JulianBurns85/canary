@@ -35,7 +35,6 @@ import {
   CALL_STATE_RINGING,
   CALL_STATE_OFFHOOK,
 } from 'cell-monitor';
-import type { Subscription } from 'expo-modules-core';
 
 import { initRogueDatabase, refreshRemoteDb } from './rogueDatabase';
 import {
@@ -47,12 +46,14 @@ import type { DetectionResult, RawCellInfo, ShannonEvent } from './detectionEngi
 import {
   evaluateAndTrigger,
   fireDefendNow,
+  isDefenderEnabled,
   queueDefenderPostCall,
   fireQueuedDefender,
   clearQueuedDefender,
 } from './defenderMode';
 import { saveDetection } from './detectionHistory';
 import { postDetection, postHeartbeat } from './castnetApi';
+import * as Notifications from 'expo-notifications';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -72,7 +73,7 @@ interface OrchestratorState {
   overlayAvailable: boolean;
   callState:        number;
   lastResult:       DetectionResult | null;
-  subscriptions:    Subscription[];
+  subscriptions:    Array<{ remove: () => void }>;
 }
 
 // ─── State ────────────────────────────────────────────────────────────────────
@@ -122,8 +123,30 @@ const handleDetection = async (
     void evaluateAndTrigger(result);
   } else {
     // On call — queue for post-call, don't auto-fire
-    if (result.confidence >= 0.8) {
+    if (isDefenderEnabled() && result.confidence >= 0.8) {
       queueDefenderPostCall(result);
+    }
+  }
+
+  if (state.callState === CALL_STATE_RINGING && state.overlayAvailable) {
+    await showThreatOverlay(
+      result.confidence,
+      result.detectors_fired.slice(0, 2).join(' · ')
+    );
+  }
+
+  if (result.threat_level === 'THREAT') {
+    try {
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title: 'Canary: Rogue cell detected',
+          body: `${(result.confidence * 100).toFixed(0)}% confidence — ${result.detectors_fired.join(', ')}`,
+          data: { cid: result.cid, enb_id: result.enb_id },
+        },
+        trigger: null,
+      });
+    } catch {
+      // Notification permission or runtime availability should not block detection handling.
     }
   }
 
@@ -150,7 +173,8 @@ const handleCallStateChange = async (
         last.detectors_fired.slice(0, 2).join(' · ')
       );
     } else {
-      await showClearOverlay();
+      // Do not present CLEAR until the RINGING-triggered scan establishes a result.
+      await dismissOverlay();
     }
   }
 
@@ -174,12 +198,17 @@ const handleCallStateChange = async (
 const handleOverlayAction = async (action: string): Promise<void> => {
   const last = state.lastResult;
 
-  if (action === 'DEFEND_NOW' && last) {
+  if (action === 'DEFEND_NOW' && last && isDefenderEnabled()) {
     // User chose to defend immediately during call
     void fireDefendNow(last);
     clearQueuedDefender();
   }
-  // DEFEND_AFTER_CALL: already queued by handleDetection, nothing more to do
+  if (action === 'DEFEND_AFTER_CALL' && last && isDefenderEnabled()) {
+    // Queue the displayed threat even if it predated the call or was deduplicated.
+    if (state.callState !== CALL_STATE_IDLE) {
+      queueDefenderPostCall(last);
+    }
+  }
 };
 
 // ─── Start / stop ─────────────────────────────────────────────────────────────

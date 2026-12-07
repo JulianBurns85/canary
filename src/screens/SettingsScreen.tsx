@@ -302,7 +302,7 @@ export default function SettingsScreen() {
           style={styles.urlInput}
           value={piUrlDraft}
           onChangeText={setPiUrlDraft}
-          placeholder="http://192.168.x.x:5000"
+          placeholder="https://192.168.x.x:5000"
           placeholderTextColor="#444"
           autoCapitalize="none"
           autoCorrect={false}
