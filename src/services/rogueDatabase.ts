@@ -124,10 +124,24 @@ const mergeIntoLocal = (remote: Partial<RogueDatabase>): RogueDatabase => {
 
 // ─── Remote refresh ───────────────────────────────────────────────────────────
 
+const isValidRemoteDatabase = (remote: Partial<RogueDatabase>): boolean =>
+  (!remote.rogue_cids || (Array.isArray(remote.rogue_cids) &&
+    remote.rogue_cids.every((v) => Number.isSafeInteger(v) && v >= 0))) &&
+  (!remote.rogue_enbs || (Array.isArray(remote.rogue_enbs) &&
+    remote.rogue_enbs.every((v) => Number.isSafeInteger(v) && v >= 0))) &&
+  (!remote.rogue_tacs || (Array.isArray(remote.rogue_tacs) &&
+    remote.rogue_tacs.every((v) => Number.isSafeInteger(v) && v >= 0))) &&
+  (!remote.rogue_cells || (Array.isArray(remote.rogue_cells) &&
+    remote.rogue_cells.every((cell) =>
+      typeof cell === 'object' &&
+      cell !== null &&
+      typeof (cell as RogueCell).id === 'string')));
+
 export const refreshRemoteDb = async (): Promise<void> => {
   try {
     const remote = await fetchRemoteRogueDb();
     if (!remote) return;
+    if (!isValidRemoteDatabase(remote)) return;
 
     await AsyncStorage.setItem(CACHE_KEY, JSON.stringify(remote));
     await AsyncStorage.setItem(CACHE_TIME_KEY, Date.now().toString());
@@ -150,7 +164,10 @@ export const initRogueDatabase = async (): Promise<void> => {
     if (cachedRaw && cacheTimeRaw) {
       const age = Date.now() - parseInt(cacheTimeRaw, 10);
       if (age < CACHE_TTL_MS) {
-        _activeDb = mergeIntoLocal(JSON.parse(cachedRaw));
+        const cached = JSON.parse(cachedRaw);
+        if (isValidRemoteDatabase(cached)) {
+          _activeDb = mergeIntoLocal(cached);
+        }
       }
     }
 

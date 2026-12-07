@@ -4,6 +4,7 @@ import android.os.Bundle
 import kotlinx.coroutines.*
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.io.File
 
 class ShannonLogcatService(
     private val onEvent: (String, Bundle) -> Unit
@@ -13,10 +14,6 @@ class ShannonLogcatService(
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     companion object {
-        private val ROGUE_CIDS = setOf(
-            "137713155", "137713165", "137713175", "137713195"
-        )
-        private val ROGUE_ENBS = setOf("537942", "32849")
         private val SHANNON_FILTERS = arrayOf(
             "com.shannon.imsservice:V",
             "ShannonImsService:V",
@@ -32,6 +29,37 @@ class ShannonLogcatService(
             "RRC_RRCCONNECTIONREQUEST",
             "NAS_ATTACH_REQUEST"
         )
+        private val CID_PATTERN = Regex(
+            "(?i)(?:cid|cell[_ -]?id|ci)[=: ]+([0-9]{6,12})"
+        )
+        private val ENB_PATTERN = Regex(
+            "(?i)(?:enb[_ -]?id|e[_ -]?nodeb|eNB)[=: ]+([0-9]{4,8})"
+        )
+        private val THREADTIME_PID = Regex(
+            """^\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}:\\d{2}[.]\\d+\\s+(\\d+)"""
+        )
+
+        private fun trustedShannonSource(line: String): Boolean {
+            val pidMatch = THREADTIME_PID.find(line) ?: return false
+            val pid = pidMatch.groupValues[1]
+            val cmdline = try {
+                File("/proc/$pid/cmdline").readBytes()
+                    .toString(Charsets.UTF_8).replace('\u0000', ' ').lowercase()
+            } catch (_: Exception) {
+                return false
+            }
+            val status = try {
+                File("/proc/$pid/status").readText()
+            } catch (_: Exception) {
+                ""
+            }
+            val isShannonProcess = cmdline.contains("shannon") ||
+                cmdline.contains("imsservice") ||
+                cmdline.contains("qualcomm")
+            val uid = Regex("""(?m)^Uid:\\s+(\\d+)""").find(status)?.groupValues?.[1]?.toIntOrNull()
+            val privilegedUid = uid != null && (uid == 1000 || uid == 0 || uid in 1001..9999)
+            return isShannonProcess && privilegedUid
+        }
     }
 
     fun start() {
@@ -59,11 +87,13 @@ class ShannonLogcatService(
 
     private fun parseLine(line: String) {
         val ts = System.currentTimeMillis()
-        val matchedCid = ROGUE_CIDS.firstOrNull { line.contains(it) }
+        if (!trustedShannonSource(line)) return
+
+        val matchedCid = CID_PATTERN.find(line)?.groupValues?.getOrNull(1)?.toIntOrNull()
         if (matchedCid != null) {
             onEvent("onShannonEvent", Bundle().apply {
                 putString("raw_line", line)
-                putInt("cid", matchedCid.toInt())
+                putInt("cid", matchedCid)
                 putString("event_type", "ROGUE_CID_DETECTED")
                 putBoolean("threat", true)
                 putLong("timestamp", ts)
@@ -71,11 +101,12 @@ class ShannonLogcatService(
             })
             return
         }
-        val matchedEnb = ROGUE_ENBS.firstOrNull { line.contains(it) }
+        val matchedEnb = ENB_PATTERN.find(line)?.groupValues?.getOrNull(1)?.toIntOrNull()
         if (matchedEnb != null) {
             onEvent("onShannonEvent", Bundle().apply {
                 putString("raw_line", line)
                 putString("event_type", "ROGUE_ENB_DETECTED")
+                putInt("enb_id", matchedEnb)
                 putBoolean("threat", true)
                 putLong("timestamp", ts)
                 putInt("tier", 2)

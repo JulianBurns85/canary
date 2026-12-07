@@ -26,6 +26,7 @@ export interface CellInfoUpdateEvent {
 export interface NativeShannonEvent {
   raw_line: string;
   cid?: number;
+  enb_id?: number;
   event_type?: string;
   threat: boolean;
   timestamp: number;

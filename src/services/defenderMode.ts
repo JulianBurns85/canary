@@ -20,15 +20,12 @@ const TRIGGER_THRESHOLD   = 0.80;
 const COOLDOWN_MS         = 60 * 1000;
 const GLOBAL_COOLDOWN_MS = 5 * 60 * 1000;  // 5 min global gate
 
-const CASTNET_ENDPOINTS = [
-  'http://100.68.146.48:5000',
-  'http://192.168.1.239:5000',
-];
-const DEFENDER_SECRET = 'd996963102ab5910db4e856b78c50d913caae8541ebf709fdc91f33339c5e326';
+import { getCustomPiUrl } from './castnetApi';
+const DEFENDER_ENABLED_KEY = '@canary/defender_enabled';
 
 // ─── State ────────────────────────────────────────────────────────────────────
 
-let _enabled = true;
+let _enabled = false;
 const _cooldowns = new Map<string, number>();
 let _lastGlobalFire = 0;
 let _queuedDetection: DetectionResult | null = null;
@@ -54,18 +51,37 @@ export interface DefenderAction {
 
 // ─── Enable / disable ─────────────────────────────────────────────────────────
 
-export const setDefenderEnabled = (v: boolean): void => { _enabled = v; };
+export const initializeDefenderMode = async (): Promise<void> => {
+  try {
+    const stored = await AsyncStorage.getItem(DEFENDER_ENABLED_KEY);
+    _enabled = stored === 'true';
+  } catch {
+    _enabled = false;
+  }
+};
+export const setDefenderEnabled = (v: boolean): void => {
+  _enabled = v;
+  void AsyncStorage.setItem(DEFENDER_ENABLED_KEY, v ? 'true' : 'false').catch(() => {});
+};
 export const isDefenderEnabled  = (): boolean => _enabled;
 
 // ─── Queue ────────────────────────────────────────────────────────────────────
 
 /** Queue a detection to fire after the current call ends. */
 export const queueDefenderPostCall = (result: DetectionResult): void => {
+  if (!_enabled) {
+    _queuedDetection = null;
+    return;
+  }
   _queuedDetection = result;
 };
 
 /** Fire the queued detection (call IDLE handler). Silent no-op if nothing queued. */
 export const fireQueuedDefender = async (): Promise<DefenderAction | null> => {
+  if (!_enabled) {
+    _queuedDetection = null;
+    return null;
+  }
   if (!_queuedDetection) return null;
   const queued = _queuedDetection;
   _queuedDetection = null;
@@ -97,6 +113,7 @@ export const evaluateAndTrigger = async (
 export const fireDefendNow = async (
   result: DetectionResult
 ): Promise<DefenderAction | null> => {
+  if (!_enabled) return null;
   return _fire(result, 'DEFEND_NOW');
 };
 
@@ -106,6 +123,7 @@ const _fire = async (
   result: DetectionResult,
   reason: DefenderTriggerReason
 ): Promise<DefenderAction | null> => {
+  if (!_enabled) return null;
   // Cooldown check (skip for manual DEFEND_NOW)
   if (reason !== 'DEFEND_NOW') {
     const now = Date.now();
@@ -146,19 +164,26 @@ const _postCountermeasure = async (result: DetectionResult): Promise<boolean> =>
     timestamp: new Date().toISOString(),
   };
 
-  for (const base of CASTNET_ENDPOINTS) {
+  const configured = await getCustomPiUrl();
+  if (!configured) return false;
+
+  let base: string;
+  try {
+    const url = new URL(configured);
+    if (url.protocol !== 'https:' || url.username || url.password) return false;
+    base = url.origin;
+  } catch {
+    return false;
+  }
     try {
       const res = await fetch(`${base}/api/defender/trigger`, {
         method:  'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Canary-Secret': DEFENDER_SECRET },
+        headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify(payload),
         signal:  AbortSignal.timeout(8000),
       });
       if (res.ok) return true;
-    } catch {
-      continue;
-    }
-  }
+    } catch {}
   return false;
 };
 

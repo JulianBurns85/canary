@@ -13,10 +13,19 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const STORAGE_KEY_PI_URL = '@canary/pi_url';
 
-const DEFAULT_ENDPOINTS = [
-  'http://100.68.146.48:5000',
-  'http://192.168.1.239:5000',
-];
+const DEFAULT_ENDPOINTS: string[] = [];
+
+const isSecurePiUrl = (url: string): boolean => {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' &&
+      !parsed.username &&
+      !parsed.password &&
+      Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+};
 
 const TIMEOUT_MS = 8000;
 const APP_NODE_ID = 'canary_pixel9_fold';
@@ -33,7 +42,8 @@ const getEndpoints = async (): Promise<string[]> => {
       _cachedPiUrl = null;
     }
   }
-  if (_cachedPiUrl) return [_cachedPiUrl, ...DEFAULT_ENDPOINTS];
+  if (_cachedPiUrl && isSecurePiUrl(_cachedPiUrl)) return [_cachedPiUrl];
+  _cachedPiUrl = null;
   return DEFAULT_ENDPOINTS;
 };
 
@@ -45,15 +55,16 @@ export const getCustomPiUrl = async (): Promise<string | null> => {
       _cachedPiUrl = null;
     }
   }
-  return _cachedPiUrl ?? null;
+  return _cachedPiUrl && isSecurePiUrl(_cachedPiUrl) ? _cachedPiUrl : null;
 };
 
 export const setCustomPiUrl = async (url: string): Promise<void> => {
   const trimmed = url.trim();
-  _cachedPiUrl = trimmed || null;
+  const secureUrl = isSecurePiUrl(trimmed) ? trimmed : null;
+  _cachedPiUrl = secureUrl;
   try {
-    if (trimmed) {
-      await AsyncStorage.setItem(STORAGE_KEY_PI_URL, trimmed);
+    if (secureUrl) {
+      await AsyncStorage.setItem(STORAGE_KEY_PI_URL, secureUrl);
     } else {
       await AsyncStorage.removeItem(STORAGE_KEY_PI_URL);
     }

@@ -39,6 +39,7 @@ export interface RawCellInfo {
 export interface ShannonEvent {
   raw_line: string;
   cid?: number;
+  enb_id?: number;
   event_type?: string;
   timestamp: number;
   tier: 2;
@@ -171,6 +172,21 @@ export const scoreShannonEvent = (event: ShannonEvent): DetectionResult => {
     detectors.push('SHANNON_ROGUE_ENB');
   }
 
+  if (
+    event.enb_id !== undefined &&
+    isEnbRogue(event.enb_id)
+  ) {
+    confidence = clamp(Math.max(confidence, 0.99), 0, 1);
+    detectors.push('SHANNON_ROGUE_ENB');
+  }
+
+  if (event.event_type === 'ROGUE_ENB_DETECTED') {
+    if (event.enb_id !== undefined && isEnbRogue(event.enb_id)) {
+      confidence = clamp(Math.max(confidence, 0.99), 0, 1);
+      detectors.push('SHANNON_ROGUE_ENB');
+    }
+  }
+
   // IMS support service event — worth noting even without confirmed CID
   if (
     event.event_type === 'IMS_SUPPORT_SERVICE' ||
@@ -183,7 +199,8 @@ export const scoreShannonEvent = (event: ShannonEvent): DetectionResult => {
   // Identity request in Shannon log
   if (
     event.raw_line.toLowerCase().includes('identity_request') ||
-    event.raw_line.toLowerCase().includes('identity request')
+    event.raw_line.toLowerCase().includes('identity request') ||
+    event.raw_line.toLowerCase().replace(/[^a-z]/g, '').includes('identityrequest')
   ) {
     confidence = clamp(confidence + 0.4, 0, 1);
     detectors.push('SHANNON_IDENTITY_REQUEST');
