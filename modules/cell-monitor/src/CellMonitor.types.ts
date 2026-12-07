@@ -50,6 +50,7 @@ export type CellMonitorEventMap = {
 };
 /** Event payload for onCallStateChange */
 export interface CallStateEvent {
+  call_state: number;
   state: number;       // 0 = idle, 1 = ringing, 2 = offhook
   timestamp: number;
 }

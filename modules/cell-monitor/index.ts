@@ -44,6 +44,10 @@ export const startCallMonitoring = (): Promise<void> => CellMonitor.startCallMon
 export const stopCallMonitoring = (): Promise<void> => CellMonitor.stopCallMonitoring();
 export const getCurrentCallState = (): Promise<number> => CellMonitor.getCurrentCallState();
 
+export const CALL_STATE_IDLE = 0;
+export const CALL_STATE_RINGING = 1;
+export const CALL_STATE_OFFHOOK = 2;
+
 // ── Overlay ───────────────────────────────────────────────────────────
 export const showClearOverlay = (): Promise<void> => CellMonitor.showClearOverlay();
 export const showThreatOverlay = (confidence: number, detectors: string): Promise<void> =>

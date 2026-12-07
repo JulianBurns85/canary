@@ -166,7 +166,7 @@ export const initRogueDatabase = async (): Promise<void> => {
       if (age < CACHE_TTL_MS) {
         const cached = JSON.parse(cachedRaw);
         if (isValidRemoteDatabase(cached)) {
-          _activeDb = mergeIntoLocal(cached);
+          _activeDb = mergeIntoLocal(cached as unknown as Partial<RogueDatabase>);
         }
       }
     }

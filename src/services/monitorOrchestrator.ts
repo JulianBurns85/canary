@@ -35,7 +35,6 @@ import {
   CALL_STATE_RINGING,
   CALL_STATE_OFFHOOK,
 } from 'cell-monitor';
-import type { Subscription } from 'expo-modules-core';
 
 import { initRogueDatabase, refreshRemoteDb } from './rogueDatabase';
 import {
@@ -74,7 +73,7 @@ interface OrchestratorState {
   overlayAvailable: boolean;
   callState:        number;
   lastResult:       DetectionResult | null;
-  subscriptions:    Subscription[];
+  subscriptions:    Array<{ remove: () => void }>;
 }
 
 // ─── State ────────────────────────────────────────────────────────────────────
